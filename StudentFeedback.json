@@ -1,0 +1,378 @@
+{
+  "name": "Student Feedback Automation",
+  "nodes": [
+    {
+      "name": "Receive feedback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "id": "ebb1a608-1bfd-42de-ae88-2bd673e26d40",
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "student-feedback",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "http://localhost:5173"
+        }
+      },
+      "webhookId": "2cbf4d9f-b46b-4d8e-9ed0-62fa93d1b452"
+    },
+    {
+      "name": "Validate fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "35a6f5d4-40a7-419d-8583-178fe4b82460",
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function validate(body = {}) {\n  const errors = {}, data = {};\n  for (const [key, label, max] of [\n    ['studentName','your name',100], ['email','your email address',254],\n    ['courseName','the course name',120], ['feedback','your feedback',1500]\n  ]) {\n    const value = body?.[key];\n    data[key] = typeof value === 'string' ? value.trim() : '';\n    if (!data[key]) errors[key] = 'Please enter ' + label + '.';\n    else if (data[key].length > max) errors[key] = 'Use up to ' + max + ' characters.';\n  }\n  if (data.email && !/^[a-z0-9._%+-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)+$/i.test(data.email))\n    errors.email = 'Enter a valid email, such as name@example.com.';\n  const r = body?.rating;\n  if (!['number','string'].includes(typeof r) || !/^[1-5]$/.test(String(r)))\n    errors.rating = 'Choose a rating from 1 to 5.';\n  else data.rating = Number(r);\n  return { data, errors, valid: Object.keys(errors).length === 0 };\n}\nconst {data,valid,errors}=validate($input.first().json.body);\nreturn [{json:{...data,valid,errors}}];"
+      }
+    },
+    {
+      "name": "Valid submission?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "id": "5f8c80cc-ac85-4a15-96da-c967b1c86669",
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c243358f-e9fd-40c5-9cc5-1fe4c6000f6b",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Invalid input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "46b666ed-9945-477a-9acc-2066290524e3",
+      "position": [
+        660,
+        260
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":false,\"message\":\"Check all five fields and use a whole rating from 1 to 5.\"}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "name": "Rating 2 or less?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "id": "e2a0f2bc-3fe2-4f72-86ca-22289448aee3",
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "18d274ea-2713-4f35-a866-5346131ceac0",
+              "leftValue": "={{ $json.rating }}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Needs follow-up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "6c7b8327-5fca-473c-b961-51215f5c00ae",
+      "position": [
+        900,
+        -150
+      ],
+      "parameters": {
+        "jsCode": "const {studentName,email,courseName,rating,feedback} = $input.first().json;\nreturn [{json:{submittedAt:new Date().toISOString(),studentName,email,courseName,rating,feedback,status:'Needs follow-up'}}];"
+      }
+    },
+    {
+      "name": "Received",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "0375010b-c0ce-40dc-90d6-f40ec280f956",
+      "position": [
+        900,
+        150
+      ],
+      "parameters": {
+        "jsCode": "const {studentName,email,courseName,rating,feedback} = $input.first().json;\nreturn [{json:{submittedAt:new Date().toISOString(),studentName,email,courseName,rating,feedback,status:'Received'}}];"
+      }
+    },
+    {
+      "name": "Save to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "id": "334587e4-736d-4b9a-b4ac-0236c3ed2344",
+      "position": [
+        1140,
+        0
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Feedback"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Storage failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "6b0b15bd-a179-483c-9f06-9a606c630bfe",
+      "position": [
+        1380,
+        260
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":false,\"message\":\"Unable to save feedback.\"}",
+        "options": {
+          "responseCode": 503
+        }
+      }
+    },
+    {
+      "name": "Thank student",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "id": "2a469f45-6e99-4e01-bb99-bc681ddcb9f0",
+      "position": [
+        1380,
+        -100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Validate fields').first().json.email }}",
+        "subject": "Thank you for your course feedback",
+        "emailType": "text",
+        "message": "Thank you for your feedback! We received your response successfully. Your comments help us improve the course for future students.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Saved and emailed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "cf38cc19-4823-47b1-8b40-51ad390414cf",
+      "position": [
+        1620,
+        -200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true,\"emailSent\":true}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "name": "Saved without email",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "id": "61644a74-a258-4046-98a5-0a5235b0d56e",
+      "position": [
+        1620,
+        60
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true,\"emailSent\":false}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Needs follow-up": {
+      "main": [
+        [
+          {
+            "node": "Save to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Received": {
+      "main": [
+        [
+          {
+            "node": "Save to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive feedback": {
+      "main": [
+        [
+          {
+            "node": "Validate fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate fields": {
+      "main": [
+        [
+          {
+            "node": "Valid submission?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid submission?": {
+      "main": [
+        [
+          {
+            "node": "Rating 2 or less?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Invalid input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rating 2 or less?": {
+      "main": [
+        [
+          {
+            "node": "Needs follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Received",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Sheets": {
+      "main": [
+        [
+          {
+            "node": "Thank student",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Storage failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thank student": {
+      "main": [
+        [
+          {
+            "node": "Saved and emailed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Saved without email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "versionId": "01f78d13-2390-4430-a1f4-74f33aaeea42",
+  "tags": []
+}
